@@ -1,0 +1,97 @@
+name: CloudPC-Win11-Final
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    steps:
+    - name: Checkout repo
+      uses: actions/checkout@v3
+
+    # ------------------- Install Tailscale -------------------
+    - name: Install Tailscale
+      shell: powershell
+      run: |
+        Invoke-WebRequest https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi -OutFile tailscale.msi
+        Start-Process msiexec.exe -Wait -ArgumentList '/i tailscale.msi /qn'
+        tailscale up --authkey $env:TS_KEY --hostname github-win11
+        Write-Host "Tailscale connected"
+
+    # ------------------- Enable RDP & admin user -------------------
+    - name: Enable RDP & create admin user
+      shell: powershell
+      run: |
+        Set-ItemProperty -Path "HKLM:\System\CurrentControlSet\Control\Terminal Server" -Name "fDenyTSConnections" -Value 0
+        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+        net user runneradmin Passw0rd! /add
+        net localgroup administrators runneradmin /add
+        Write-Host "User: runneradmin, Pass: Passw0rd!"
+
+    # ------------------- Desktop Experience -------------------
+    - name: Install Desktop Experience
+      shell: powershell
+      run: |
+        Install-WindowsFeature Desktop-Experience
+        Write-Host "Desktop Experience installed"
+
+    # ------------------- ExplorerPatcher -------------------
+    - name: Install ExplorerPatcher
+      shell: powershell
+      run: |
+        Invoke-WebRequest https://github.com/valinet/ExplorerPatcher/releases/latest/download/ExplorerPatcher.exe -OutFile EP.exe
+        Start-Process EP.exe
+        Write-Host "Taskbar centrat + Start modern"
+
+    # ------------------- Wallpaper + visual effects -------------------
+    - name: Windows 11 wallpaper + transparency
+      shell: powershell
+      run: |
+        Invoke-WebRequest https://wallpapercave.com/wp/wp11208449.jpg -OutFile C:\Windows\Web\Wallpaper\Windows\win11_wallpaper.jpg
+        Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop\' -Name WallPaper -Value 'C:\Windows\Web\Wallpaper\Windows\win11_wallpaper.jpg'
+        rundll32.exe user32.dll,UpdatePerUserSystemParameters
+        Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" -Name EnableTransparency -Value 1
+
+    # ------------------- GPU emulat (SwiftShader) -------------------
+    - name: Install SwiftShader
+      shell: powershell
+      run: |
+        Invoke-WebRequest https://github.com/google/swiftshader/releases/download/v2023.1.1/swiftshader-windows-x64.zip -OutFile C:\SwiftShader.zip
+        Expand-Archive C:\SwiftShader.zip -DestinationPath C:\SwiftShader
+        Write-Host "GPU emulation installed (SwiftShader)"
+
+    # ------------------- Font Windows 11 -------------------
+    - name: Install Segoe UI Variable font
+      shell: powershell
+      run: |
+        Invoke-WebRequest https://download.microsoft.com/download/0/2/0/020D5670-xxxx-xxxx-xxxx-XXXXXXXXXXXX/SegoeUIVariable.ttf -OutFile C:\Windows\Fonts\SegoeUIVariable.ttf
+        Write-Host "Segoe UI Variable font installed"
+
+    # ------------------- Cloud storage -------------------
+    - name: Install Rclone
+      shell: powershell
+      run: |
+        choco install rclone -y
+
+    - name: Mount Google Drive as X:
+      shell: powershell
+      run: |
+        rclone config create mydrive drive scope drive.file
+        Start-Process rclone -ArgumentList "mount mydrive: X: --vfs-cache-mode writes" -NoNewWindow
+        Write-Host "Cloud storage mounted as X:"
+
+    # ------------------- Show Tailscale IP + user + password -------------------
+    - name: Show connection info
+      shell: powershell
+      run: |
+        $ip = tailscale ip -4
+        Write-Host "----------------------------------------------------"
+        Write-Host "Connect via RDP using the following info:"
+        Write-Host "IP Tailscale: $ip"
+        Write-Host "User: runneradmin"
+        Write-Host "Password: Passw0rd!"
+        Write-Host "----------------------------------------------------"
+        
